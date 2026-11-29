@@ -14,6 +14,7 @@ CLIV="$(sed -n 's/^VERSION="\(.*\)"/\1/p' lock/update-lock)"
 STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE"' EXIT
 D="$STAGE/steamos-update-lock"
 mkdir -p "$D/dist" "$OUT"
+OUT="$(cd "$OUT" && pwd)"   # assoluto: zip gira dentro la cartella di staging
 cp plugin.json package.json main.py LICENSE README.md "$D/"
 cp dist/index.js "$D/dist/"
 cp -r lock py_modules "$D/"
