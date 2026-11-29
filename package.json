@@ -1,7 +1,7 @@
 {
   "name": "steamos-update-lock",
-  "version": "0.1.0",
-  "description": "Lucchetto per gli aggiornamenti di SteamOS + store delle versioni con changelog (plugin Decky)",
+  "version": "0.2.0",
+  "description": "A padlock for SteamOS system updates + a SteamOS version store with changelogs (Decky plugin)",
   "type": "module",
   "scripts": {
     "build": "rollup -c",

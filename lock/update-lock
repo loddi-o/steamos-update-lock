@@ -1,23 +1,22 @@
 #!/bin/bash
-# steamos-update-lock — lucchetto per gli aggiornamenti di SteamOS.
+# steamos-update-lock — a padlock for SteamOS system updates.
 #
-# Funziona da solo, senza Decky: il plugin Decky è solo un'interfaccia grafica sopra questo script.
+# Works on its own, without Decky: the Decky plugin is only a graphical front-end for this script.
 #
-# Il blocco è composto da due livelli indipendenti, entrambi in /etc (che sopravvive agli
-# aggiornamenti di SteamOS):
-#   1. policy D-Bus "mandatory" che nega a TUTTI (root compreso) i metodi di atomupd-daemon che
-#      controllano/avviano un aggiornamento (CheckForUpdates, StartUpdate, StartCustomUpdate, ...)
-#   2. regola polkit che risponde NO alle azioni di aggiornamento di atomupd
-# L'unica fonte di verità è il file di stato /etc/steamos-update-lock/state (locked|unlocked).
-# Il servizio steamos-update-lock.service riallinea i livelli allo stato a ogni avvio.
+# The lock is made of two independent layers, both under /etc (which survives SteamOS updates):
+#   1. a "mandatory" D-Bus policy that denies EVERYONE (root included) the atomupd-daemon methods
+#      that check for / start an update (CheckForUpdates, StartUpdate, StartCustomUpdate, ...)
+#   2. a polkit rule that answers NO to atomupd's update actions
+# The single source of truth is the state file /etc/steamos-update-lock/state (locked|unlocked).
+# steamos-update-lock.service re-applies the layers according to the state on every boot.
 #
-# Uso: update-lock {status [--json]|lock|unlock [--temporary [MINUTI]]|relock|enforce|install|uninstall|version}
+# Usage: update-lock {status [--json]|lock|unlock [--temporary [MINUTES]]|relock|enforce|install|uninstall|version}
 
 set -uo pipefail
 
-VERSION="0.1.0"
-R="${UPDATE_LOCK_ROOT:-}"                 # prefisso radice, usato solo dai test
-NOSYS="${UPDATE_LOCK_NO_SYSTEM:-}"        # 1 = non toccare systemd/dbus (test)
+VERSION="0.2.0"
+R="${UPDATE_LOCK_ROOT:-}"                 # fake root prefix, used by the tests only
+NOSYS="${UPDATE_LOCK_NO_SYSTEM:-}"        # 1 = do not touch systemd/dbus (tests)
 [ -n "$R" ] && NOSYS=1
 
 ETC_DIR="$R/etc/steamos-update-lock"
@@ -36,7 +35,7 @@ PREFS="$R/etc/steamos-atomupd/preferences.conf"
 ATOMUPD_BUS="com.steampowered.Atomupd1"
 ATOMUPD_PATH="/com/steampowered/Atomupd1"
 
-# Metodi D-Bus e azioni polkit bloccati. Pause/Resume/Cancel e GetBuilds restano permessi.
+# Blocked D-Bus methods and polkit actions. Pause/Resume/Cancel and GetBuilds stay allowed.
 BLOCKED_METHODS=(CheckForUpdates StartUpdate StartCustomUpdate SwitchToBranch SwitchToVariant)
 BLOCKED_ACTIONS=(
   com.steampowered.atomupd1.check-for-updates
@@ -47,15 +46,15 @@ BLOCKED_ACTIONS=(
 )
 
 log()  { [ -z "$NOSYS" ] && command -v logger >/dev/null && logger -t steamos-update-lock -- "$*"; echo "$*" >&2; }
-die()  { echo "errore: $*" >&2; exit 1; }
-need_root() { [ -n "$R" ] || [ "$(id -u)" = 0 ] || die "serve root: usa sudo $0 $*"; }
+die()  { echo "error: $*" >&2; exit 1; }
+need_root() { [ -n "$R" ] || [ "$(id -u)" = 0 ] || die "root required: run sudo $0 $*"; }
 
-# ---------------------------------------------------------------- contenuti dei livelli
+# ---------------------------------------------------------------- layer contents
 dbus_policy() {
   cat <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- steamos-update-lock: generato automaticamente, NON modificare.
-     Rimuovilo con: sudo /etc/steamos-update-lock/update-lock unlock -->
+<!-- steamos-update-lock: generated automatically, do NOT edit.
+     Remove it with: sudo /etc/steamos-update-lock/update-lock unlock -->
 <!DOCTYPE busconfig PUBLIC
  "-//freedesktop//DTD D-BUS Bus Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
@@ -76,8 +75,8 @@ polkit_rule() {
   local list="" a
   for a in "${BLOCKED_ACTIONS[@]}"; do list+="\"$a\", "; done
   cat <<EOF
-// steamos-update-lock: generato automaticamente, NON modificare.
-// Rimuovilo con: sudo /etc/steamos-update-lock/update-lock unlock
+// steamos-update-lock: generated automatically, do NOT edit.
+// Remove it with: sudo /etc/steamos-update-lock/update-lock unlock
 polkit.addRule(function(action, subject) {
     var blocked = [${list%, }];
     if (blocked.indexOf(action.id) >= 0) {
@@ -91,7 +90,7 @@ EOF
 unit_file() {
   cat <<'EOF'
 [Unit]
-Description=SteamOS Update Lock (lucchetto aggiornamenti di sistema)
+Description=SteamOS Update Lock (padlock for system updates)
 Documentation=https://github.com/loddi-o/steamos-update-lock
 After=local-fs.target
 Before=atomupd.service multi-user.target
@@ -106,31 +105,45 @@ WantedBy=multi-user.target
 EOF
 }
 
-# ---------------------------------------------------------------- helpers di stato
+# ---------------------------------------------------------------- state helpers
 read_state() {
   local s=""
   [ -f "$STATE_FILE" ] && s="$(tr -d '[:space:]' <"$STATE_FILE")"
   case "$s" in
     unlocked) echo unlocked ;;
-    *) echo locked ;;   # stato mancante o corrotto => più sicuro bloccare
+    *) echo locked ;;   # missing or corrupted state => locking is the safe choice
   esac
 }
 write_state() { mkdir -p "$ETC_DIR"; printf '%s\n' "$1" >"$STATE_FILE.tmp" && mv -f "$STATE_FILE.tmp" "$STATE_FILE"; }
 
-layer_ok() { # $1 file, $2 contenuto atteso
+layer_ok() { # $1 file, $2 expected content
   [ -f "$1" ] && [ "$(cat "$1")" = "$2" ]
 }
-dbus_layer_ok()   { layer_ok "$DBUS_FILE" "$(dbus_policy)"; }
-polkit_layer_ok() { layer_ok "$POLKIT_FILE" "$(polkit_rule)"; }
+# exact match: used when (re)writing the layers
+dbus_layer_exact()   { layer_ok "$DBUS_FILE" "$(dbus_policy)"; }
+polkit_layer_exact() { layer_ok "$POLKIT_FILE" "$(polkit_rule)"; }
+# effective match: the file blocks everything it must (comments/formatting may differ between versions)
+dbus_layer_ok() {
+  [ -f "$DBUS_FILE" ] && grep -qF 'context="mandatory"' "$DBUS_FILE" || return 1
+  local m
+  for m in "${BLOCKED_METHODS[@]}"; do
+    grep -qF "<deny send_destination=\"$ATOMUPD_BUS\" send_member=\"$m\"/>" "$DBUS_FILE" || return 1
+  done
+}
+polkit_layer_ok() {
+  [ -f "$POLKIT_FILE" ] && grep -qF 'polkit.Result.NO' "$POLKIT_FILE" || return 1
+  local a
+  for a in "${BLOCKED_ACTIONS[@]}"; do grep -qF "\"$a\"" "$POLKIT_FILE" || return 1; done
+}
 
 reload_dbus() {
   [ -n "$NOSYS" ] && return 0
   busctl call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ReloadConfig >/dev/null 2>&1 \
     || systemctl reload dbus.service >/dev/null 2>&1 \
-    || log "attenzione: impossibile ricaricare la configurazione D-Bus"
+    || log "warning: could not reload the D-Bus configuration"
 }
 
-atomupd_status_code() { # stampa il codice UpdateStatus (0 idle,1 in-progress,2 paused,3 successful,4 failed,5 cancelled) o vuoto
+atomupd_status_code() { # prints UpdateStatus (0 idle,1 in-progress,2 paused,3 successful,4 failed,5 cancelled) or nothing
   [ -n "$NOSYS" ] && return 0
   systemctl is-active --quiet atomupd.service || return 0
   busctl get-property "$ATOMUPD_BUS" "$ATOMUPD_PATH" "$ATOMUPD_BUS" UpdateStatus 2>/dev/null | awk '{print $2}'
@@ -145,11 +158,11 @@ status_name() {
 apply_layers() {
   local changed=0
   mkdir -p "$(dirname "$DBUS_FILE")" "$(dirname "$POLKIT_FILE")"
-  if ! dbus_layer_ok; then dbus_policy >"$DBUS_FILE.tmp" && chmod 644 "$DBUS_FILE.tmp" && mv -f "$DBUS_FILE.tmp" "$DBUS_FILE"; changed=1; fi
-  if ! polkit_layer_ok; then polkit_rule >"$POLKIT_FILE.tmp" && chmod 644 "$POLKIT_FILE.tmp" && mv -f "$POLKIT_FILE.tmp" "$POLKIT_FILE"; changed=1; fi
+  if ! dbus_layer_exact; then dbus_policy >"$DBUS_FILE.tmp" && chmod 644 "$DBUS_FILE.tmp" && mv -f "$DBUS_FILE.tmp" "$DBUS_FILE"; changed=1; fi
+  if ! polkit_layer_exact; then polkit_rule >"$POLKIT_FILE.tmp" && chmod 644 "$POLKIT_FILE.tmp" && mv -f "$POLKIT_FILE.tmp" "$POLKIT_FILE"; changed=1; fi
   [ "$changed" = 1 ] && reload_dbus
-  # Svuota lo stato in cache di atomupd (es. "aggiornamento disponibile" mostrato da Steam),
-  # ma solo se non c'è un aggiornamento in corso o in pausa.
+  # Drop atomupd's cached state (e.g. an "update available" shown by Steam),
+  # but only when no update is running or paused.
   if [ -z "$NOSYS" ] && [ "${1:-}" != "--keep-daemon" ]; then
     local code; code="$(atomupd_status_code)"
     case "$code" in 1|2) ;; *) systemctl stop atomupd.service >/dev/null 2>&1 || true ;; esac
@@ -179,22 +192,30 @@ current_branch() {
   echo "${b:-stable}"
 }
 
-# ---------------------------------------------------------------- comandi
+# ---------------------------------------------------------------- commands
 cmd_status() {
   local state installed=false svc=false dbus=false polkit=false temp=false locked=false healthy=false
   state="$(read_state)"
   [ -f "$BIN_DST" ] && installed=true
   [ -L "$WANTS_LINK" ] || [ -e "$WANTS_LINK" ] && svc=true
   dbus_layer_ok && dbus=true
-  polkit_layer_ok && polkit=true
+  # /etc/polkit-1/rules.d is readable by root only: without sudo the polkit layer can't be checked,
+  # so it is reported as unknown (null) and assumed to match the D-Bus layer.
+  local pk_dir; pk_dir="$(dirname "$POLKIT_FILE")"
+  if [ -d "$pk_dir" ] && ! { [ -r "$pk_dir" ] && [ -x "$pk_dir" ]; }; then
+    polkit=null
+  else
+    polkit_layer_ok && polkit=true
+  fi
   [ -e "$TEMP_FLAG" ] && temp=true
-  [ "$dbus" = true ] && [ "$polkit" = true ] && locked=true
+  [ "$dbus" = true ] && { [ "$polkit" = true ] || [ "$polkit" = null ]; } && locked=true
+  local polkit_eff="$polkit"; [ "$polkit" = null ] && polkit_eff="$dbus"
   if [ "$installed" = false ] && [ ! -f "$STATE_FILE" ]; then
     state="not-installed"
   elif [ "$state" = locked ]; then
     { [ "$locked" = true ] || [ "$temp" = true ]; } && healthy=true
   else
-    [ "$dbus" = false ] && [ "$polkit" = false ] && healthy=true
+    [ "$dbus" = false ] && [ "$polkit_eff" = false ] && healthy=true
   fi
   local upd; upd="$(status_name "$(atomupd_status_code)")"
   local ver bid br
@@ -208,18 +229,18 @@ cmd_status() {
       "$(json_str "$ver")" "$(json_str "$bid")" "$(json_str "$br")" "$(json_str "$upd")"
     return 0
   fi
-  local icon="🔓" label="SBLOCCATI (gli aggiornamenti di SteamOS sono attivi)"
-  [ "$locked" = true ] && { icon="🔒"; label="BLOCCATI"; }
-  [ "$temp" = true ] && label="SBLOCCO TEMPORANEO in corso (si ri-blocca da solo)"
-  [ "$state" = not-installed ] && label="lucchetto NON installato (sudo $0 install)"
-  echo "$icon Aggiornamenti SteamOS: $label"
-  echo "   stato salvato : $state"
-  echo "   livello D-Bus : $([ "$dbus" = true ] && echo attivo || echo assente)"
-  echo "   livello polkit: $([ "$polkit" = true ] && echo attivo || echo assente)"
-  echo "   servizio avvio: $([ "$svc" = true ] && echo abilitato || echo NON abilitato)"
-  echo "   coerente      : $([ "$healthy" = true ] && echo sì || echo "NO (esegui: sudo $BIN_DST enforce)")"
-  echo "   SteamOS       : ${ver:-?} (build ${bid:-?}, ramo $br) — aggiornamento: $upd"
-  [ "$upd" = successful ] && echo "   ⚠ C'è già un aggiornamento installato che verrà applicato al prossimo riavvio."
+  local icon="🔓" label="UNLOCKED (SteamOS updates are allowed)"
+  [ "$locked" = true ] && { icon="🔒"; label="LOCKED"; }
+  [ "$temp" = true ] && label="TEMPORARILY UNLOCKED (will re-lock by itself)"
+  [ "$state" = not-installed ] && label="lock NOT installed (sudo $0 install)"
+  echo "$icon SteamOS updates: $label"
+  echo "   saved state   : $state"
+  echo "   D-Bus layer   : $([ "$dbus" = true ] && echo active || echo missing)"
+  echo "   polkit layer  : $(case "$polkit" in true) echo active ;; null) echo "unknown (run with sudo to check)" ;; *) echo missing ;; esac)"
+  echo "   boot service  : $([ "$svc" = true ] && echo enabled || echo NOT enabled)"
+  echo "   consistent    : $([ "$healthy" = true ] && echo yes || echo "NO (run: sudo $BIN_DST enforce)")"
+  echo "   SteamOS       : ${ver:-?} (build ${bid:-?}, branch $br) — update status: $upd"
+  [ "$upd" = successful ] && echo "   ⚠ An update is already installed and will be applied on the next reboot."
   return 0
 }
 
@@ -229,38 +250,38 @@ cmd_lock() {
   rm -f "$TEMP_FLAG"
   write_state locked
   apply_layers
-  log "🔒 aggiornamenti SteamOS bloccati"
+  log "🔒 SteamOS updates locked"
 }
 
 cmd_unlock() {
   need_root unlock
   if [ "${1:-}" = "--temporary" ]; then
     local min="${2:-15}"
-    [[ "$min" =~ ^[0-9]+$ ]] && [ "$min" -ge 1 ] && [ "$min" -le 240 ] || die "minuti non validi: $min (1-240)"
+    [[ "$min" =~ ^[0-9]+$ ]] && [ "$min" -ge 1 ] && [ "$min" -le 240 ] || die "invalid minutes: $min (1-240)"
     mkdir -p "$RUN_DIR"; : >"$TEMP_FLAG"
     remove_layers
     if [ -z "$NOSYS" ]; then
       cancel_relock_timer
       systemd-run --quiet --collect --unit="$RELOCK_UNIT" --on-active="${min}m" \
-        /bin/bash "$BIN_DST" relock >/dev/null 2>&1 || log "attenzione: timer di ri-blocco non creato"
+        /bin/bash "$BIN_DST" relock >/dev/null 2>&1 || log "warning: re-lock timer not created"
     fi
-    log "🔓 sblocco temporaneo per $min minuti (lo stato resta 'locked')"
+    log "🔓 temporarily unlocked for $min minutes (saved state stays 'locked')"
     return 0
   fi
   cancel_relock_timer
   rm -f "$TEMP_FLAG"
   write_state unlocked
   remove_layers
-  log "🔓 aggiornamenti SteamOS sbloccati"
+  log "🔓 SteamOS updates unlocked"
 }
 
 cmd_relock() {
   need_root relock
   rm -f "$TEMP_FLAG"
   cancel_relock_timer
-  # --keep-daemon: subito dopo un'installazione voluta non va fermato atomupd
+  # --keep-daemon: right after a wanted install atomupd must not be stopped
   if [ "$(read_state)" = locked ]; then apply_layers --keep-daemon; else remove_layers; fi
-  log "ri-blocco dopo sblocco temporaneo: stato $(read_state)"
+  log "re-lock after temporary unlock: state $(read_state)"
 }
 
 cmd_enforce() {
@@ -288,16 +309,16 @@ cmd_install() {
     mkdir -p "$(dirname "$WANTS_LINK")"; ln -sfn "/etc/systemd/system/$UNIT_NAME" "$WANTS_LINK"
   else
     systemctl daemon-reload
-    systemctl enable "$UNIT_NAME" >/dev/null 2>&1 || log "attenzione: impossibile abilitare $UNIT_NAME"
+    systemctl enable "$UNIT_NAME" >/dev/null 2>&1 || log "warning: could not enable $UNIT_NAME"
     systemctl start "$UNIT_NAME" >/dev/null 2>&1 || true
   fi
   cmd_enforce
-  # comodità: comando 'update-lock' nel PATH dell'utente deck (in /home, non serve /usr)
+  # convenience: 'update-lock' on the deck user's PATH (in /home, /usr is read-only)
   local home="$R/home/deck"
   if [ -d "$home/.local/bin" ]; then
     ln -sfn /etc/steamos-update-lock/update-lock "$home/.local/bin/update-lock" 2>/dev/null || true
   fi
-  log "servizio installato (v$VERSION), stato: $(read_state)"
+  log "service installed (v$VERSION), state: $(read_state)"
 }
 
 cmd_uninstall() {
@@ -309,22 +330,22 @@ cmd_uninstall() {
   [ -z "$NOSYS" ] && systemctl daemon-reload
   rm -rf "$ETC_DIR" "$RUN_DIR"
   [ -L "$R/home/deck/.local/bin/update-lock" ] && rm -f "$R/home/deck/.local/bin/update-lock"
-  log "servizio rimosso: gli aggiornamenti di SteamOS sono di nuovo liberi"
+  log "service removed: SteamOS updates are allowed again"
 }
 
 usage() {
   cat <<EOF
-update-lock v$VERSION — lucchetto per gli aggiornamenti di SteamOS
+update-lock v$VERSION — a padlock for SteamOS system updates
 
-  update-lock status [--json]        mostra lo stato del blocco
-  sudo update-lock lock              🔒 blocca gli aggiornamenti
-  sudo update-lock unlock            🔓 sblocca gli aggiornamenti
+  update-lock status [--json]        show the lock status
+  sudo update-lock lock              🔒 block SteamOS updates
+  sudo update-lock unlock            🔓 allow SteamOS updates
   sudo update-lock unlock --temporary [MIN]
-                                     sblocca per MIN minuti (default 15), poi si ri-blocca
-  sudo update-lock relock            termina subito uno sblocco temporaneo
-  sudo update-lock enforce           riallinea i file allo stato salvato
-  sudo update-lock install           installa/ripara il servizio (stato iniziale: bloccato)
-  sudo update-lock uninstall         rimuove tutto
+                                     unlock for MIN minutes (default 15), then re-lock
+  sudo update-lock relock            end a temporary unlock now
+  sudo update-lock enforce           re-apply the layers according to the saved state
+  sudo update-lock install           install/repair the service (initial state: locked)
+  sudo update-lock uninstall         remove everything
 EOF
 }
 

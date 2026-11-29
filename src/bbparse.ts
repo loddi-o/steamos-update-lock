@@ -1,4 +1,4 @@
-/** Mini parser BBCode degli annunci Steam ([p] [b] [i] [h1-3] [list] [*] [url=] [c] ...). */
+/** Tiny BBCode parser for Steam announcements ([p] [b] [i] [h1-3] [list] [*] [url=] [c] ...). */
 export type BNode = string | { tag: string; attr: string; children: BNode[] };
 type Elem = Exclude<BNode, string>;
 
@@ -7,7 +7,7 @@ const KNOWN = new Set([
   "p", "b", "i", "u", "s", "strike", "h1", "h2", "h3", "h4", "list", "olist", "*", "url",
   "c", "code", "img", "hr", "quote", "spoiler", "noparse", "previewyoutube", "table", "tr", "td", "th",
 ]);
-const VOID = new Set(["hr", "previewyoutube"]); // [img]...[/img] è contenitore: il contenuto (URL) viene scartato
+const VOID = new Set(["hr", "previewyoutube"]); // [img]...[/img] is a container: its content (the URL) is dropped
 
 export function parseBBCode(src: string): BNode[] {
   const text = src.replace(/\{STEAM_CLAN_IMAGE\}[^\s\[\]"]*/g, "").replace(/\r/g, "");
@@ -29,7 +29,7 @@ export function parseBBCode(src: string): BNode[] {
       continue;
     }
     if (name === "*") {
-      // un nuovo punto chiude il precedente
+      // a new bullet closes the previous one
       const idx = stack.map((s) => s.tag).lastIndexOf("*");
       const listIdx = Math.max(stack.map((s) => s.tag).lastIndexOf("list"), stack.map((s) => s.tag).lastIndexOf("olist"));
       if (idx > listIdx && idx > 0) stack.length = idx;

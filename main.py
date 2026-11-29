@@ -1,8 +1,9 @@
-"""SteamOS Update Lock - backend Decky.
+"""SteamOS Update Lock - Decky backend.
 
-Il blocco vero è il servizio di sistema /etc/steamos-update-lock (vedi lock/update-lock), che
-funziona anche senza Decky. Questo backend è solo un pannello di controllo sopra la CLI, più lo
-"store" delle versioni di SteamOS (atomupd) con le note di rilascio ufficiali (annunci Steam).
+The real lock is the system service in /etc/steamos-update-lock (see lock/update-lock), which keeps
+working without Decky. This backend is a control panel on top of that CLI: it installs, repairs and
+uninstalls the service, toggles the lock, and powers the SteamOS "version store" (atomupd builds)
+with the official release notes (Steam announcements).
 """
 from __future__ import annotations
 
@@ -37,63 +38,75 @@ class Plugin:
         self._builds_at = 0.0
         self._posts: list = []
         self._posts_lock = asyncio.Lock()
+        self._service_lock = asyncio.Lock()
         self._install: dict = {"active": False, "phase": "idle", "error": "", "buildid": "", "version": ""}
         self._install_proc: Optional[subprocess.Popen] = None
         self._install_task: Optional[asyncio.Task] = None
 
-    # ================================================================ ciclo di vita
+    # ================================================================ lifecycle
     async def _main(self) -> None:
-        decky.logger.info("SteamOS Update Lock avviato")
+        decky.logger.info("SteamOS Update Lock started")
         try:
-            await self._ensure_service()
-        except Exception as e:  # mai bloccare il caricamento del plugin
-            decky.logger.error(f"installazione automatica del servizio fallita: {e}")
+            await self._upgrade_service_if_needed()
+        except Exception as e:  # never break plugin loading
+            decky.logger.error(f"service upgrade check failed: {e}")
 
     async def _unload(self) -> None:
-        decky.logger.info("SteamOS Update Lock scaricato (il blocco di sistema resta attivo)")
+        decky.logger.info("SteamOS Update Lock unloaded (the system lock stays as it is)")
 
     async def _uninstall(self) -> None:
-        # Rimuovere il plugin NON toglie il lucchetto: il blocco deve funzionare anche senza Decky.
-        decky.logger.info("plugin rimosso: il servizio steamos-update-lock resta installato")
+        # Removing the plugin does NOT remove the lock: it must work without Decky.
+        # Users who want it gone use "Uninstall service" in the plugin first.
+        decky.logger.info("plugin removed: the steamos-update-lock service (if installed) stays in place")
 
-    async def _ensure_service(self) -> None:
-        """Installa il servizio se manca, o lo aggiorna se la CLI inclusa è più nuova. Lo stato salvato
-        (bloccato/sbloccato) viene conservato; alla prima installazione parte BLOCCATO."""
+    async def _upgrade_service_if_needed(self) -> None:
+        """If the service is installed with an older CLI than the bundled one, update it in place.
+        The saved state (locked/unlocked) is kept. A missing service is NOT installed automatically:
+        the user chooses to install it from the plugin (so an uninstall is respected)."""
         st = await S.cli_status(self.bundled_cli)
         want = S.bundled_version(self.bundled_cli)
-        if not st.get("installed") or (want and B.version_key(st.get("tool_version", "0")) < B.version_key(want)):
+        if st.get("installed") and want and B.version_key(st.get("tool_version", "0")) < B.version_key(want):
             code, out, err = await S.run("/bin/bash", self.bundled_cli, "install", timeout=60)
-            decky.logger.info(f"install servizio -> {code}: {(err or out).strip()}")
+            decky.logger.info(f"service upgraded {st.get('tool_version')} -> {want}: {code} {(err or out).strip()}")
 
-    # ================================================================ lucchetto
+    # ================================================================ lock & service
     async def get_status(self) -> dict:
         st = await S.cli_status(S.cli_path(self.bundled_cli))
         st["bundled_version"] = S.bundled_version(self.bundled_cli)
         st["install"] = dict(self._install)
         return st
 
+    async def _result(self, code: int, out: str, err: str) -> dict:
+        st = await self.get_status()
+        st["ok"] = code == 0
+        st["message"] = (err or out).strip()
+        return st
+
     async def set_locked(self, locked: bool) -> dict:
-        code, out, err = await S.cli(self.bundled_cli, "lock" if locked else "unlock", timeout=60)
+        async with self._service_lock:
+            code, out, err = await S.cli(self.bundled_cli, "lock" if locked else "unlock", timeout=60)
         if code != 0:
             decky.logger.error(f"set_locked({locked}) -> {code}: {err or out}")
-        st = await self.get_status()
-        st["message"] = (err or out).strip()
-        st["ok"] = code == 0
-        return st
+        return await self._result(code, out, err)
 
     async def install_service(self) -> dict:
-        code, out, err = await S.run("/bin/bash", self.bundled_cli, "install", timeout=60)
-        st = await self.get_status()
-        st["ok"], st["message"] = code == 0, (err or out).strip()
-        return st
+        """Install (or repair/reinstall) the system service from the files shipped with the plugin.
+        A fresh install starts LOCKED; a reinstall keeps the saved state."""
+        async with self._service_lock:
+            code, out, err = await S.run("/bin/bash", self.bundled_cli, "install", timeout=90)
+        decky.logger.info(f"install_service -> {code}: {(err or out).strip()}")
+        return await self._result(code, out, err)
 
     async def uninstall_service(self) -> dict:
-        code, out, err = await S.cli(self.bundled_cli, "uninstall", timeout=60)
-        st = await self.get_status()
-        st["ok"], st["message"] = code == 0, (err or out).strip()
-        return st
+        """Remove the service and both lock layers: SteamOS updates become allowed again."""
+        if self._install.get("active"):
+            return {**(await self.get_status()), "ok": False, "message": "an OS installation is in progress"}
+        async with self._service_lock:
+            code, out, err = await S.run("/bin/bash", self.bundled_cli, "uninstall", timeout=90)
+        decky.logger.info(f"uninstall_service -> {code}: {(err or out).strip()}")
+        return await self._result(code, out, err)
 
-    # ================================================================ store versioni
+    # ================================================================ version store
     async def _all_builds(self, refresh: bool = False) -> list:
         if refresh or not self._builds or time.time() - self._builds_at > BUILDS_TTL:
             self._builds = B.normalize(await S.get_builds_raw())
@@ -110,7 +123,7 @@ class Plugin:
 
     async def list_versions(self, branch: str, refresh: bool = False) -> dict:
         if branch not in B.STORE_BRANCHES:
-            return {"ok": False, "error": f"ramo non supportato: {branch}", "builds": []}
+            return {"ok": False, "error": f"unsupported branch: {branch}", "builds": []}
         try:
             allb = await self._all_builds(refresh)
         except Exception as e:
@@ -134,8 +147,8 @@ class Plugin:
                     self._posts = posts
                     return posts
             except Exception as e:
-                decky.logger.warning(f"note di rilascio non scaricate: {e}")
-            self._posts = cache.get("posts") or []   # cache vecchia meglio di niente
+                decky.logger.warning(f"release notes not downloaded: {e}")
+            self._posts = cache.get("posts") or []   # a stale cache beats nothing
             return self._posts
 
     async def get_changelog(self, buildid: str, branch: str) -> dict:
@@ -145,7 +158,7 @@ class Plugin:
             rows = B.classify(allb, branch, cur["buildid"])
             target = B.find_build(rows, buildid)
             if not target:
-                return {"ok": False, "error": f"build {buildid} non trovata nel ramo {branch}"}
+                return {"ok": False, "error": f"build {buildid} not found in branch {branch}"}
             posts = await self._load_posts()
             res = C.changelog_between(rows, cur, target, C.build_index(posts))
             res.update(ok=True, target=target, current=cur, notes_available=bool(posts))
@@ -167,33 +180,33 @@ class Plugin:
         ok, out = await S.simulate(buildid)
         return {"ok": ok, "output": out[-4000:]}
 
-    # ================================================================ installazione di una build
+    # ================================================================ installing a build
     async def start_install(self, buildid: str, branch: str) -> dict:
         if self._install.get("active"):
-            return {"ok": False, "error": "un'installazione è già in corso"}
+            return {"ok": False, "error": "an installation is already in progress"}
         prog = await S.progress()
         if prog["status"] in ("in-progress", "paused"):
-            return {"ok": False, "error": "atomupd sta già installando un aggiornamento"}
+            return {"ok": False, "error": "atomupd is already installing an update"}
         allb = await self._all_builds()
         target = B.find_build(allb, buildid)
         if not target or target["branch"] != branch:
-            return {"ok": False, "error": f"build {buildid} non trovata nel ramo {branch}"}
+            return {"ok": False, "error": f"build {buildid} not found in branch {branch}"}
 
         st = await S.cli_status(S.cli_path(self.bundled_cli))
         was_locked = st.get("state") == "locked"
         if was_locked:
             code, out, err = await S.cli(self.bundled_cli, "unlock", "--temporary", TEMP_UNLOCK_MIN)
             if code != 0:
-                return {"ok": False, "error": f"impossibile sospendere il lucchetto: {(err or out).strip()}"}
+                return {"ok": False, "error": f"could not suspend the lock: {(err or out).strip()}"}
 
         cmd = [S.ATOMUPD_MANAGER, "custom-update", buildid, "--custom-update-branch", branch]
-        decky.logger.info(f"installazione voluta: {' '.join(cmd)} (lucchetto sospeso: {was_locked})")
+        decky.logger.info(f"requested install: {' '.join(cmd)} (lock suspended: {was_locked})")
         try:
             self._install_proc = S.spawn_logged(cmd, self.install_log)
         except Exception as e:
             if was_locked:
                 await S.cli(self.bundled_cli, "relock")
-            return {"ok": False, "error": f"avvio fallito: {e}"}
+            return {"ok": False, "error": f"failed to start: {e}"}
         self._install = {"active": True, "phase": "starting", "error": "", "buildid": buildid, "version": target["version"]}
         self._install_task = asyncio.create_task(self._watch_install(was_locked))
         return {"ok": True}
@@ -201,7 +214,7 @@ class Plugin:
     async def _watch_install(self, was_locked: bool) -> None:
         relocked = not was_locked
         try:
-            for _ in range(900):  # fino a ~15 min perché il download parta
+            for _ in range(900):  # up to ~15 min for the download to start
                 await asyncio.sleep(1)
                 p = await S.progress()
                 if p["status"] in ("in-progress", "paused", "successful"):
@@ -213,12 +226,12 @@ class Plugin:
                     if p["status"] in ("in-progress", "paused", "successful"):
                         self._install["phase"] = "running"
                     break
-            # ri-blocca SUBITO: l'aggiornamento già avviato prosegue, nuovi tentativi no
+            # re-lock RIGHT AWAY: the update already started goes on, new attempts are blocked
             if was_locked:
                 await S.cli(self.bundled_cli, "relock")
                 relocked = True
             if self._install["phase"] != "running":
-                self._install.update(active=False, phase="failed", error=self._log_tail() or "l'aggiornamento non è partito")
+                self._install.update(active=False, phase="failed", error=self._log_tail() or "the update did not start")
                 return
             while True:
                 await asyncio.sleep(2)
@@ -262,6 +275,5 @@ class Plugin:
     async def log_frontend(self, level: str, msg: str) -> None:
         getattr(decky.logger, level if level in ("info", "warning", "error") else "info")(f"[ui] {msg}")
 
-    # helper per i test / debug
     async def ping(self) -> dict[str, Any]:
         return {"ok": True}

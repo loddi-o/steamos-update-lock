@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Test della CLI update-lock su una radice finta (UPDATE_LOCK_ROOT): non tocca il sistema.
+# Tests for the update-lock CLI on a fake root (UPDATE_LOCK_ROOT): the real system is never touched.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CLI="$HERE/../../lock/update-lock"
@@ -23,59 +23,68 @@ cat >"$T/etc/steamos-atomupd/manifest.json" <<'EOF'
 EOF
 printf '[Choices]\nVariant=steamdeck\nBranch=beta\n' >"$T/etc/steamos-atomupd/preferences.conf"
 
-check "status prima dell'installazione: non installato" '[ "$(js installed)" = False ] && [ "$(js state)" = not-installed ] && [ "$(js healthy)" = False ]'
-check "status --json è JSON valido" 'bash "$CLI" status --json | python3 -I -m json.tool >/dev/null'
+check "status before install: not installed" '[ "$(js installed)" = False ] && [ "$(js state)" = not-installed ] && [ "$(js healthy)" = False ]'
+check "status --json is valid JSON" 'bash "$CLI" status --json | python3 -I -m json.tool >/dev/null'
 
 bash "$CLI" install 2>/dev/null
-check "install copia la CLI" '[ -x "$T/etc/steamos-update-lock/update-lock" ]'
-check "install crea l'unit systemd" 'grep -q "enforce --boot" "$T/etc/systemd/system/steamos-update-lock.service"'
-check "install abilita il servizio" '[ "$(js service_enabled)" = True ]'
-check "stato iniziale bloccato" '[ "$(js state)" = locked ] && [ "$(js locked)" = True ]'
-check "policy D-Bus mandatory presente" 'grep -q "context=\"mandatory\"" "$T/etc/dbus-1/system.d/zz-steamos-update-lock.conf"'
-check "policy nega CheckForUpdates e StartUpdate" 'grep -q "send_member=\"CheckForUpdates\"" "$T/etc/dbus-1/system.d/zz-steamos-update-lock.conf" && grep -q "send_member=\"StartUpdate\"" "$T/etc/dbus-1/system.d/zz-steamos-update-lock.conf"'
-check "policy NON nega GetBuilds" '! grep -q GetBuilds "$T/etc/dbus-1/system.d/zz-steamos-update-lock.conf"'
-check "XML della policy ben formato" 'python3 -I -c "import xml.dom.minidom,sys; xml.dom.minidom.parse(sys.argv[1])" "$T/etc/dbus-1/system.d/zz-steamos-update-lock.conf"'
-check "regola polkit presente" 'grep -q "polkit.Result.NO" "$T/etc/polkit-1/rules.d/00-steamos-update-lock.rules"'
-check "link comodo per deck" '[ -L "$T/home/deck/.local/bin/update-lock" ]'
-check "versione e ramo letti" '[ "$(js os_version)" = 3.9.5 ] && [ "$(js buildid)" = 20261023.100 ] && [ "$(js branch)" = beta ]'
-check "coerente" '[ "$(js healthy)" = True ]'
+check "install copies the CLI" '[ -x "$T/etc/steamos-update-lock/update-lock" ]'
+check "install writes the systemd unit" 'grep -q "enforce --boot" "$T/etc/systemd/system/steamos-update-lock.service"'
+check "install enables the service" '[ "$(js service_enabled)" = True ]'
+check "initial state is locked" '[ "$(js state)" = locked ] && [ "$(js locked)" = True ]'
+check "mandatory D-Bus policy present" 'grep -q "context=\"mandatory\"" "$T/etc/dbus-1/system.d/zz-steamos-update-lock.conf"'
+check "policy denies CheckForUpdates and StartUpdate" 'grep -q "send_member=\"CheckForUpdates\"" "$T/etc/dbus-1/system.d/zz-steamos-update-lock.conf" && grep -q "send_member=\"StartUpdate\"" "$T/etc/dbus-1/system.d/zz-steamos-update-lock.conf"'
+check "policy does NOT deny GetBuilds" '! grep -q GetBuilds "$T/etc/dbus-1/system.d/zz-steamos-update-lock.conf"'
+check "policy XML is well-formed" 'python3 -I -c "import xml.dom.minidom,sys; xml.dom.minidom.parse(sys.argv[1])" "$T/etc/dbus-1/system.d/zz-steamos-update-lock.conf"'
+check "polkit rule present" 'grep -q "polkit.Result.NO" "$T/etc/polkit-1/rules.d/00-steamos-update-lock.rules"'
+check "convenience symlink for deck" '[ -L "$T/home/deck/.local/bin/update-lock" ]'
+check "version and branch are read" '[ "$(js os_version)" = 3.9.5 ] && [ "$(js buildid)" = 20261023.100 ] && [ "$(js branch)" = beta ]'
+check "consistent" '[ "$(js healthy)" = True ]'
 
 bash "$CLI" unlock 2>/dev/null
-check "unlock: stato sbloccato" '[ "$(js state)" = unlocked ] && [ "$(js locked)" = False ]'
-check "unlock rimuove i livelli" '[ ! -e "$T/etc/dbus-1/system.d/zz-steamos-update-lock.conf" ] && [ ! -e "$T/etc/polkit-1/rules.d/00-steamos-update-lock.rules" ]'
-check "unlock coerente" '[ "$(js healthy)" = True ]'
+check "unlock: state unlocked" '[ "$(js state)" = unlocked ] && [ "$(js locked)" = False ]'
+check "unlock removes the layers" '[ ! -e "$T/etc/dbus-1/system.d/zz-steamos-update-lock.conf" ] && [ ! -e "$T/etc/polkit-1/rules.d/00-steamos-update-lock.rules" ]'
+check "unlock is consistent" '[ "$(js healthy)" = True ]'
 
 bash "$CLI" lock 2>/dev/null
-check "lock: di nuovo bloccato" '[ "$(js locked)" = True ]'
+check "lock: locked again" '[ "$(js locked)" = True ]'
 
 rm -f "$T/etc/polkit-1/rules.d/00-steamos-update-lock.rules"
-check "manomissione rilevata (non coerente)" '[ "$(js healthy)" = False ] && [ "$(js locked)" = False ]'
+check "tampering detected (inconsistent)" '[ "$(js healthy)" = False ] && [ "$(js locked)" = False ]'
 bash "$CLI" enforce --boot 2>/dev/null
-check "enforce ripara il livello mancante" '[ "$(js locked)" = True ] && [ "$(js healthy)" = True ]'
+check "enforce repairs the missing layer" '[ "$(js locked)" = True ] && [ "$(js healthy)" = True ]'
 
-echo "manomesso" >"$T/etc/dbus-1/system.d/zz-steamos-update-lock.conf"
+echo "tampered" >"$T/etc/dbus-1/system.d/zz-steamos-update-lock.conf"
 bash "$CLI" enforce 2>/dev/null
-check "enforce riscrive un file alterato" 'grep -q mandatory "$T/etc/dbus-1/system.d/zz-steamos-update-lock.conf"'
+check "enforce rewrites a tampered file" 'grep -q mandatory "$T/etc/dbus-1/system.d/zz-steamos-update-lock.conf"'
+
+sed -i 's/generated automatically/old comment/' "$T/etc/dbus-1/system.d/zz-steamos-update-lock.conf"
+check "different comments still count as an active layer" '[ "$(js dbus_layer)" = True ]'
+bash "$CLI" enforce 2>/dev/null
+check "enforce normalises the file to the current version" 'grep -q "generated automatically" "$T/etc/dbus-1/system.d/zz-steamos-update-lock.conf"'
 
 bash "$CLI" unlock --temporary 5 2>/dev/null
-check "sblocco temporaneo: stato resta locked" '[ "$(js state)" = locked ] && [ "$(js temporary_unlock)" = True ]'
-check "sblocco temporaneo: livelli rimossi" '[ "$(js locked)" = False ] && [ "$(js healthy)" = True ]'
+check "temporary unlock: state stays locked" '[ "$(js state)" = locked ] && [ "$(js temporary_unlock)" = True ]'
+check "temporary unlock: layers removed" '[ "$(js locked)" = False ] && [ "$(js healthy)" = True ]'
 bash "$CLI" enforce 2>/dev/null
-check "enforce non ri-blocca durante lo sblocco temporaneo" '[ "$(js locked)" = False ]'
+check "enforce does not re-lock during a temporary unlock" '[ "$(js locked)" = False ]'
 bash "$CLI" relock 2>/dev/null
-check "relock ri-blocca" '[ "$(js locked)" = True ] && [ "$(js temporary_unlock)" = False ]'
+check "relock locks again" '[ "$(js locked)" = True ] && [ "$(js temporary_unlock)" = False ]'
 
 bash "$CLI" unlock --temporary 5 2>/dev/null
 bash "$CLI" enforce --boot 2>/dev/null
-check "al boot lo sblocco temporaneo decade" '[ "$(js locked)" = True ]'
+check "a temporary unlock expires at boot" '[ "$(js locked)" = True ]'
 
-check "minuti non validi rifiutati" '! bash "$CLI" unlock --temporary abc 2>/dev/null'
+check "invalid minutes rejected" '! bash "$CLI" unlock --temporary abc 2>/dev/null'
 
 echo "garbage" >"$T/etc/steamos-update-lock/state"
-check "stato corrotto => bloccato" '[ "$(js state)" = locked ]'
+check "corrupted state => locked" '[ "$(js state)" = locked ]'
+
+chmod 000 "$T/etc/polkit-1/rules.d"
+check "unreadable polkit dir => layer unknown, still consistent" '[ "$(js polkit_layer)" = None ] && [ "$(js locked)" = True ] && [ "$(js healthy)" = True ]'
+chmod 755 "$T/etc/polkit-1/rules.d"
 
 bash "$CLI" uninstall 2>/dev/null
-check "uninstall rimuove tutto" '[ ! -e "$T/etc/steamos-update-lock" ] && [ ! -e "$T/etc/systemd/system/steamos-update-lock.service" ] && [ ! -e "$T/etc/dbus-1/system.d/zz-steamos-update-lock.conf" ] && [ ! -L "$T/home/deck/.local/bin/update-lock" ]'
+check "uninstall removes everything" '[ ! -e "$T/etc/steamos-update-lock" ] && [ ! -e "$T/etc/systemd/system/steamos-update-lock.service" ] && [ ! -e "$T/etc/dbus-1/system.d/zz-steamos-update-lock.conf" ] && [ ! -L "$T/home/deck/.local/bin/update-lock" ]'
 
 echo "1..$n"
 exit $fail

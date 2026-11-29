@@ -18,7 +18,7 @@ function isBlank(nodes: BNode[]): boolean {
   return nodes.every((n) => (typeof n === "string" ? !n.trim() : n.tag === "p" && isBlank(n.children)));
 }
 
-/** focusBlocks: avvolge paragrafi/titoli/punti in Focusable, così col D-pad si scorre tutto il testo. */
+/** focusBlocks: wraps paragraphs/headings/bullets in Focusable so the D-pad can scroll through all the text. */
 function render(nodes: BNode[], focusBlocks: boolean, key = "k"): ReactNode[] {
   return nodes.map((n, i) => {
     const k = `${key}.${i}`;

@@ -1,60 +1,66 @@
 # 🔒 SteamOS Update Lock
 
-Un **lucchetto per gli aggiornamenti di SteamOS**, più un plugin [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) per gestirlo e uno **"store" delle versioni di SteamOS**, con le note di rilascio ufficiali e la possibilità di fare upgrade o downgrade a una build precisa.
+A **padlock for SteamOS system updates**, plus a [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) plugin to manage it and a **SteamOS version store** with the official release notes and upgrade/downgrade to a specific build.
 
-Serve a non aggiornare SteamOS **per sbaglio**: con il lucchetto attivo, Steam non riesce né a controllare né a installare gli aggiornamenti di sistema.
+It exists so you never update SteamOS **by accident**. While the lock is on, Steam can neither check for nor install system updates.
 
-> Il client Steam e i giochi continuano ad aggiornarsi normalmente. Il lucchetto riguarda **solo il sistema operativo**.
+> The Steam client and your games keep updating normally. The lock only affects **the operating system**.
 
-## Come funziona
+**Everything can be done from the plugin: no terminal needed.** Install the plugin, open it, press *Install lock service*, and you're done. Turning the lock on or off, repairing it and uninstalling it are all buttons in the plugin.
 
-Il blocco è un **servizio di sistema indipendente da Decky**. Funziona anche se Decky non è installato, è disattivato o si rompe dopo un aggiornamento. Il plugin è solo l'interfaccia grafica.
+## How it works
 
-Il lucchetto è fatto di due livelli indipendenti. Entrambi stanno in `/etc`, che sopravvive agli aggiornamenti di SteamOS.
+The lock is a **system service that does not depend on Decky**. It keeps working if Decky is uninstalled, disabled or broken by an update. The plugin is only the user interface.
 
-| Livello | File | Effetto |
+The lock has two independent layers. Both live in `/etc`, which survives SteamOS updates.
+
+| Layer | File | Effect |
 |---|---|---|
-| Policy D-Bus `mandatory` | `/etc/dbus-1/system.d/zz-steamos-update-lock.conf` | Nega a **tutti, root compreso**, i metodi `CheckForUpdates`, `StartUpdate`, `StartCustomUpdate`, `SwitchToBranch` e `SwitchToVariant` di `atomupd-daemon` |
-| Regola polkit | `/etc/polkit-1/rules.d/00-steamos-update-lock.rules` | Risponde `NO` alle azioni di upgrade, downgrade e cambio canale di atomupd |
+| `mandatory` D-Bus policy | `/etc/dbus-1/system.d/zz-steamos-update-lock.conf` | Denies **everyone, root included**, the `atomupd-daemon` methods `CheckForUpdates`, `StartUpdate`, `StartCustomUpdate`, `SwitchToBranch` and `SwitchToVariant` |
+| polkit rule | `/etc/polkit-1/rules.d/00-steamos-update-lock.rules` | Answers `NO` to atomupd's upgrade, downgrade and channel-switch actions |
 
-Il servizio `steamos-update-lock.service` gira a ogni avvio e riallinea i livelli allo stato salvato in `/etc/steamos-update-lock/state`. Se qualcosa rimuove o altera i file, al riavvio vengono ripristinati.
+`steamos-update-lock.service` runs on every boot and re-applies the layers according to the state saved in `/etc/steamos-update-lock/state`. If something deletes or changes the files, they are restored on the next boot.
 
-Restano permessi la lettura dell'elenco delle build (`GetBuilds`) e la pausa o l'annullamento di un aggiornamento già in corso.
+Still allowed: reading the list of builds (`GetBuilds`), and pausing or cancelling an update that is already running.
 
-## Plugin Decky
+## The Decky plugin
 
-- **Notifica a ogni avvio**:
-  - 🔒 *Aggiornamenti SteamOS bloccati* se il lucchetto funziona;
-  - 🔓 *Aggiornamenti SteamOS attivi* se è disattivato;
-  - ⚠️ se non è installato o va riparato.
-- **Pannello rapido (QAM)**:
-  - lo switch *Blocco aggiornamenti SteamOS*;
-  - lo stato dei due livelli e del servizio, con il pulsante *Ripara*;
-  - versione, build e canale attuali.
-- **📦 Versioni SteamOS**:
-  - schede *Stabile*, *Beta* e *Preview* con tutte le build pubblicate da Valve;
-  - badge *Installata*, *Più recente*, *Upgrade* e *Downgrade*.
-- **Dettaglio della versione**, in stile pagina aggiornamenti di SteamOS:
-  - *"Cosa cambia rispetto a SteamOS X"*: le note cumulative di tutte le versioni intermedie;
-  - per un downgrade, *"Cosa perderai"*;
-  - le note vengono dagli annunci ufficiali Steam.
-- **Installa questa versione / Esegui downgrade**:
-  - il lucchetto viene sospeso **solo** per avviare quell'installazione e si ri-blocca appena parte il download;
-  - in ogni caso si ri-blocca dopo 30 minuti o al riavvio;
-  - durante l'installazione vedi la barra di avanzamento, poi il pulsante *Riavvia ora*;
-  - con *Verifica file /etc* (`atomupd-manager simulate-update`) vedi quali file di `/etc` non verrebbero conservati.
+- **First run**: a setup screen with one button, *Install lock service and lock updates*.
+- **Toast on every start**:
+  - 🔒 *SteamOS updates locked* when the lock is working;
+  - 🔓 *SteamOS updates enabled* when it is off;
+  - 🔓/⚠️ when it is not installed or needs repair.
+- **Quick Access panel**:
+  - the *Lock SteamOS updates* switch;
+  - current version, build and channel;
+  - the status of both layers and of the boot service.
+- **Service management**: *Install*, *Repair / reinstall*, *Update* (when the plugin ships a newer service) and *Uninstall*, all from the panel.
+- **📦 SteamOS versions**:
+  - *Stable*, *Beta* and *Preview* tabs with every build published by Valve;
+  - *Installed*, *Latest*, *Upgrade* and *Downgrade* badges.
+- **Version details**, in the style of the SteamOS update page:
+  - *"What's new compared to SteamOS X"*: cumulative notes for every version in between;
+  - for a downgrade, *"What you'll lose"*;
+  - the notes come from the official Steam announcements.
+- **Install this version / Downgrade**:
+  - the lock is suspended **only** to start that install and re-locks as soon as the download starts;
+  - in any case it re-locks after 30 minutes or at reboot;
+  - you get a progress bar during the install, then a *Reboot now* button;
+  - *Check /etc files* (`atomupd-manager simulate-update`) shows which `/etc` files would not be preserved.
 
-## Installazione
+## Installation
 
-### Plugin Decky (consigliato)
+### Decky plugin (recommended)
 
-1. Scarica `steamos-update-lock-vX.Y.Z.zip` dalle [Release](https://github.com/loddi-o/steamos-update-lock/releases).
-2. In Decky apri ⚙️ → *Sviluppatore* → *Installa plugin da ZIP*.
-3. Al primo avvio il plugin installa da solo il servizio di sistema, in stato 🔒 **bloccato**.
+1. Download `steamos-update-lock-vX.Y.Z.zip` from the [Releases](https://github.com/loddi-o/steamos-update-lock/releases).
+2. In Decky open ⚙️ → *Developer* → *Install plugin from ZIP*.
+3. Open **SteamOS Update Lock** in the Quick Access Menu and press **🔒 Install lock service and lock updates**.
 
-Se disinstalli il plugin, il lucchetto **resta attivo**. Per toglierlo del tutto: `sudo update-lock uninstall`.
+To remove everything, first press **🗑️ Uninstall lock service** in the plugin, then uninstall the plugin from Decky.
 
-### Solo il lucchetto, senza Decky
+If you uninstall only the plugin, the lock **stays active**. That is on purpose, so the lock never depends on Decky. Reinstall the plugin to manage it again.
+
+### Lock only, without Decky
 
 ```bash
 git clone https://github.com/loddi-o/steamos-update-lock.git
@@ -62,33 +68,33 @@ cd steamos-update-lock
 sudo ./scripts/install-lock.sh
 ```
 
-## Uso da terminale
+## Command line (optional)
 
 ```bash
-update-lock status                 # stato (anche --json)
-sudo update-lock lock              # 🔒 blocca
-sudo update-lock unlock            # 🔓 sblocca
-sudo update-lock unlock --temporary 15   # sblocca per 15 minuti, poi si ri-blocca da solo
-sudo update-lock enforce           # ripara i file secondo lo stato salvato
-sudo update-lock uninstall         # rimuove tutto
+update-lock status                       # status (also --json)
+sudo update-lock lock                    # 🔒 lock
+sudo update-lock unlock                  # 🔓 unlock
+sudo update-lock unlock --temporary 15   # unlock for 15 minutes, then re-lock by itself
+sudo update-lock enforce                 # repair the files according to the saved state
+sudo update-lock uninstall               # remove everything
 ```
 
-La CLI si trova in `/etc/steamos-update-lock/update-lock`. L'installazione crea anche il link `~/.local/bin/update-lock`, ma solo se la cartella `~/.local/bin` esiste già.
+The CLI is installed at `/etc/steamos-update-lock/update-lock`. Installing also creates the symlink `~/.local/bin/update-lock`, but only if `~/.local/bin` already exists.
 
-## Sviluppo
+## Development
 
 ```bash
-scripts/build.sh          # test (CLI, backend, parser) + typecheck + bundle
-sudo scripts/dev-install.sh   # copia in ~/homebrew/plugins e riavvia Decky
-scripts/package.sh        # out/steamos-update-lock-vX.Y.Z.zip
+scripts/build.sh              # tests (CLI, backend, parser) + typecheck + bundle
+sudo scripts/dev-install.sh   # copy into ~/homebrew/plugins and restart Decky
+scripts/package.sh            # out/steamos-update-lock-vX.Y.Z.zip
 ```
 
-I test della CLI girano su una radice finta (`UPDATE_LOCK_ROOT`) e non toccano il sistema.
+The CLI tests run on a fake root (`UPDATE_LOCK_ROOT`) and never touch the real system.
 
-## Avvertenze
+## Caveats
 
-- Il downgrade usa lo strumento ufficiale `atomupd-manager custom-update`. Valve lo supporta, ma tornare molto indietro (es. da 3.9 a 3.6) può dare problemi con impostazioni salvate da versioni più nuove.
-- Testato su SteamOS 3.9 (Steam Deck). Le build elencate sono quelle della variante del tuo dispositivo.
-- Progetto non ufficiale, non affiliato a Valve.
+- Downgrades use Valve's own `atomupd-manager custom-update` tool. Going far back (e.g. 3.9 → 3.6) can cause trouble with settings written by newer versions.
+- Tested on SteamOS 3.9 (Steam Deck). The builds listed are the ones for your device's variant.
+- Unofficial project, not affiliated with Valve.
 
-Licenza MIT.
+MIT License.

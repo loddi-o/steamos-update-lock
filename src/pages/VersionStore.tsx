@@ -30,8 +30,8 @@ export function Badge({ text, color }: { text: string; color: string }) {
 export function kindBadges(b: Build) {
   return (
     <>
-      {b.kind === "current" && <Badge text="Installata" color="#59bf40" />}
-      {b.latest && <Badge text="Più recente" color="#1a9fff" />}
+      {b.kind === "current" && <Badge text="Installed" color="#59bf40" />}
+      {b.latest && <Badge text="Latest" color="#1a9fff" />}
       {b.kind === "upgrade" && <Badge text="Upgrade" color="#8fd0ff" />}
       {b.kind === "downgrade" && <Badge text="Downgrade" color="#e8a33d" />}
     </>
@@ -39,9 +39,9 @@ export function kindBadges(b: Build) {
 }
 
 const WARN: Record<Branch, string> = {
-  stable: "Versioni ufficiali stabili, le stesse distribuite a tutti gli utenti.",
-  beta: "⚠️ Versioni Beta: nuove funzioni ancora in prova, possono contenere bug.",
-  preview: "⚠️ Versioni Preview: le più sperimentali, possono essere instabili.",
+  stable: "Official stable releases, the same ones shipped to every user.",
+  beta: "⚠️ Beta releases: new features still being tested, may contain bugs.",
+  preview: "⚠️ Preview releases: the most experimental ones, may be unstable.",
 };
 
 function BranchList({ branch, reloadKey }: { branch: Branch; reloadKey: number }) {
@@ -67,13 +67,13 @@ function BranchList({ branch, reloadKey }: { branch: Branch; reloadKey: number }
     );
   }
   if (!data.ok) {
-    return <Field label="Impossibile caricare le versioni" description={data.error} focusable />;
+    return <Field label="Could not load the versions" description={data.error} focusable />;
   }
 
   return (
     <div>
       <Field description={WARN[branch]} focusable={false} bottomSeparator="none" />
-      {data.builds.length === 0 && <Field label="Nessuna versione disponibile in questo canale." focusable />}
+      {data.builds.length === 0 && <Field label="No versions available in this channel." focusable />}
       {data.builds.map((b) => (
         <Field
           key={b.buildid}
@@ -88,7 +88,7 @@ function BranchList({ branch, reloadKey }: { branch: Branch; reloadKey: number }
           description={`Build ${b.buildid} · ${buildDate(b.buildid)}`}
           onActivate={() => open(b, branch)}
         >
-          <span style={{ opacity: 0.6, fontSize: 13 }}>Dettagli ›</span>
+          <span style={{ opacity: 0.6, fontSize: 13 }}>Details ›</span>
         </Field>
       ))}
     </div>
@@ -111,13 +111,13 @@ export function VersionStore() {
         style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 24px 0" }}
       >
         <div>
-          <div style={{ fontSize: 22, fontWeight: 700 }}>📦 Versioni SteamOS</div>
+          <div style={{ fontSize: 22, fontWeight: 700 }}>📦 SteamOS versions</div>
           <div style={{ fontSize: 13, opacity: 0.7 }}>
-            Scegli una versione per vedere cosa cambia rispetto a quella installata.
+            Pick a version to see what changes compared to the installed one.
           </div>
         </div>
         <DialogButton style={{ width: "auto", minWidth: 0, padding: "6px 16px" }} onClick={() => setReloadKey((k) => k + 1)}>
-          Aggiorna elenco
+          Refresh list
         </DialogButton>
       </Focusable>
       <div style={{ height: "calc(100% - 70px)" }}>

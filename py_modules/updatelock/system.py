@@ -1,4 +1,4 @@
-"""Accesso al sistema: CLI update-lock, atomupd (D-Bus/CLI), rete. Il plugin gira come root."""
+"""System access: the update-lock CLI, atomupd (D-Bus/CLI), network. The plugin runs as root."""
 from __future__ import annotations
 
 import asyncio
@@ -22,7 +22,7 @@ STATUS_NAMES = {0: "idle", 1: "in-progress", 2: "paused", 3: "successful", 4: "f
 
 
 def _clean_env() -> dict:
-    # Decky (PyInstaller) imposta LD_LIBRARY_PATH sulle sue librerie: i binari di sistema non devono vederle.
+    # Decky (PyInstaller) points LD_LIBRARY_PATH at its own libraries: system binaries must not see them.
     env = {k: v for k, v in os.environ.items() if k not in ("LD_LIBRARY_PATH", "LD_PRELOAD", "PYTHONPATH", "PYTHONHOME")}
     env.setdefault("PATH", "/usr/local/sbin:/usr/local/bin:/usr/bin:/bin")
     env["LANG"] = "C.UTF-8"
@@ -38,17 +38,17 @@ async def run(*cmd: str, timeout: float = 60) -> tuple[int, str, str]:
     except asyncio.TimeoutError:
         proc.kill()
         await proc.wait()
-        return 124, "", f"timeout dopo {timeout:.0f}s: {' '.join(cmd)}"
+        return 124, "", f"timed out after {timeout:.0f}s: {' '.join(cmd)}"
     return proc.returncode or 0, out.decode(errors="replace"), err.decode(errors="replace")
 
 
 def spawn_logged(cmd: list[str], log_path: str) -> subprocess.Popen:
-    """Processo lungo (installazione di una build) con output su file."""
+    """Long-running process (installing a build) with its output sent to a file."""
     logf = open(log_path, "w", buffering=1)
     return subprocess.Popen(cmd, stdout=logf, stderr=subprocess.STDOUT, env=_clean_env(), start_new_session=True)
 
 
-# ------------------------------------------------------------------ CLI del lucchetto
+# ------------------------------------------------------------------ lock CLI
 def cli_path(bundled: str) -> str:
     return INSTALLED_CLI if os.path.isfile(INSTALLED_CLI) else bundled
 
@@ -62,7 +62,7 @@ async def cli_status(bundled: str) -> dict:
     try:
         return json.loads(out)
     except ValueError:
-        return {"error": (err or out or f"codice {code}").strip()}
+        return {"error": (err or out or f"exit code {code}").strip()}
 
 
 def bundled_version(bundled: str) -> str:
@@ -83,7 +83,7 @@ async def atomupd_active() -> bool:
 
 
 async def get_builds_raw() -> list[dict]:
-    """Tutte le build note ad atomupd. GetBuilds non è bloccato dal lucchetto."""
+    """Every build known to atomupd. GetBuilds is not blocked by the lock."""
     code, out, err = await run(BUSCTL, "call", "--json=short", BUS, OBJ, BUS, "GetBuilds", "a{sv}", "0", timeout=90)
     if code == 0:
         try:
@@ -97,7 +97,7 @@ async def get_builds_raw() -> list[dict]:
     from .builds import parse_list_builds_text
     code, out, err = await run(ATOMUPD_MANAGER, "list-builds", timeout=90)
     if code != 0:
-        raise RuntimeError((err or out).strip() or "impossibile ottenere l'elenco delle build")
+        raise RuntimeError((err or out).strip() or "could not get the list of builds")
     return parse_list_builds_text(out)
 
 
@@ -142,9 +142,9 @@ async def simulate(buildid: str) -> tuple[bool, str]:
     return code == 0, (out + ("\n" + err if err else "")).strip()
 
 
-# ------------------------------------------------------------------ rete
+# ------------------------------------------------------------------ network
 def fetch_json(url: str, timeout: float = 20) -> dict:
-    """GET JSON. urllib prima; se fallisce (es. certificati nel Python di Decky) usa curl di sistema."""
+    """GET JSON. urllib first; if that fails (e.g. certificates in Decky's Python) use the system curl."""
     try:
         req = urllib.request.Request(url, headers={"User-Agent": UA})
         with urllib.request.urlopen(req, timeout=timeout) as r:

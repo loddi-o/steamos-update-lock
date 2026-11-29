@@ -1,7 +1,7 @@
-"""Note di rilascio ufficiali di SteamOS, dagli annunci Steam (Steam News API, app 1675200).
+"""Official SteamOS release notes, taken from Steam announcements (Steam News API, app 1675200).
 
-Le funzioni di parsing sono pure; il download vero e proprio riceve una funzione `fetch_json`
-iniettata (vedi system.py), così è testabile senza rete.
+Parsing functions are pure; the actual download receives an injected `fetch_json` function
+(see system.py), so everything is testable without network access.
 """
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ def news_page_url(enddate: Optional[int] = None) -> str:
 
 
 def parse_post(item: dict) -> Optional[dict]:
-    """Un annuncio Steam -> nota di rilascio SteamOS, oppure None se non lo è."""
+    """A Steam announcement -> SteamOS release note, or None if it is not one."""
     title = str(item.get("title", ""))
     m = _TITLE.match(title)
     if not m:
@@ -41,7 +41,7 @@ def parse_post(item: dict) -> Optional[dict]:
     suffix = (m.group("suffix") or "").strip().lower()
     is_notes = "patchnotes" in tags or any(t in _TAG_CHANNEL for t in tags)
     if not is_notes and not _PLAIN_SUFFIX.match(suffix):
-        return None  # es. "SteamOS 3.7 is coming": annuncio, non note di rilascio
+        return None  # e.g. "SteamOS 3.7 is coming": an announcement, not release notes
     body = str(item.get("contents", ""))
     version = m.group("ver")
 
@@ -56,7 +56,7 @@ def parse_post(item: dict) -> Optional[dict]:
 
     major = version.count(".") == 1
     if major:
-        # "SteamOS 3.9" -> il corpo dice "SteamOS 3.9.5 has just been released..."
+        # "SteamOS 3.9" -> the body says "SteamOS 3.9.5 has just been released..."
         rel = _RELEASED.search(body[:600])
         if rel and rel.group(1).startswith(version + "."):
             version = rel.group(1)
@@ -73,7 +73,7 @@ def parse_post(item: dict) -> Optional[dict]:
 
 
 def collect_posts(fetch_json: Callable[[str], dict], max_pages: int = MAX_PAGES) -> list[dict]:
-    """Scarica tutte le pagine di annunci e tiene solo le note di rilascio di SteamOS."""
+    """Download every page of announcements and keep only SteamOS release notes."""
     posts: list[dict] = []
     seen: set = set()
     enddate: Optional[int] = None
@@ -96,7 +96,7 @@ def collect_posts(fetch_json: Callable[[str], dict], max_pages: int = MAX_PAGES)
 
 
 def build_index(posts: list[dict]) -> dict:
-    """(canale, versione) -> nota. A parità, vince il post più recente."""
+    """(channel, version) -> note. On ties, the newest post wins."""
     index: dict = {}
     for p in sorted(posts, key=lambda p: p["date"]):
         for ch in p["channels"]:
@@ -128,11 +128,11 @@ def _entry(build: dict, post: Optional[dict]) -> dict:
 
 
 def changelog_between(branch_builds: list[dict], current: dict, target: dict, index: dict) -> dict:
-    """Note cumulative fra la build installata e quella scelta, stile pagina aggiornamenti SteamOS.
+    """Cumulative notes between the installed build and the chosen one, SteamOS-update-page style.
 
-    branch_builds: build del ramo di destinazione (output di builds.classify).
+    branch_builds: builds of the target branch (output of builds.classify).
     current/target: {"buildid","version","branch"}.
-    direction: upgrade -> "Cosa cambia", downgrade -> "Cosa perderai", current -> note della versione.
+    direction: upgrade -> "What's new", downgrade -> "What you'll lose", current -> notes of that version.
     """
     cur_k, tgt_k = buildid_key(current["buildid"]), buildid_key(target["buildid"])
     if tgt_k == cur_k:
@@ -147,7 +147,7 @@ def changelog_between(branch_builds: list[dict], current: dict, target: dict, in
         if not any(b["buildid"] == current["buildid"] for b in picked):
             picked.append(current)
 
-    # una voce per versione, dalla più recente
+    # one entry per version, newest first
     picked.sort(key=lambda b: buildid_key(b["buildid"]), reverse=True)
     uniq, seen = [], set()
     for b in picked:
@@ -161,7 +161,7 @@ def changelog_between(branch_builds: list[dict], current: dict, target: dict, in
         "direction": direction,
         "from_version": current["version"],
         "to_version": target["version"],
-        # cambia la serie principale (es. 3.9 -> 3.7): avviso più forte nell'interfaccia
+        # the major series changes (e.g. 3.9 -> 3.7): stronger warning in the UI
         "series_change": version_key(target["version"])[:2] != version_key(current["version"])[:2],
         "entries": entries,
         "omitted": max(0, len(uniq) - MAX_ENTRIES),

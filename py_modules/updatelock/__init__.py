@@ -1,1 +1,1 @@
-"""SteamOS Update Lock - moduli backend."""
+"""SteamOS Update Lock - backend modules."""

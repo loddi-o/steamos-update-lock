@@ -29,7 +29,7 @@ NEWS = [
          "[p]SteamOS 3.9.5 has just been released for all users with the following changes[/p]"),
     item("3", "SteamOS 3.8.28", 100, ["patchnotes", "stablechannel"]),
     item("4", "SteamOS 3.9.6 Beta", 250, []),
-    item("5", "Steam Deck: nuovo hardware", 260, []),
+    item("5", "Steam Deck: new hardware", 260, []),
     item("6", "SteamOS 3.10.1 Preview", 280, ["previewchannel"]),
     item("7", "SteamOS 3.7.8: Go Country", 50, ["patchnotes", "stablechannel"]),
     item("8", "SteamOS 3.11 is coming soon", 270, []),
@@ -64,13 +64,13 @@ class ChangelogTest(unittest.TestCase):
         self.index = C.build_index(self.posts)
 
     def test_parse(self):
-        self.assertEqual(len(self.posts), 6)  # annunci non-note scartati
+        self.assertEqual(len(self.posts), 6)  # non-release-note announcements are dropped
         self.assertIn("3.7.8", [p["version"] for p in self.posts])
         major = [p for p in self.posts if p["title"] == "SteamOS 3.9"][0]
         self.assertEqual(major["version"], "3.9.5")
         self.assertTrue(major["major"])
         beta = [p for p in self.posts if p["title"] == "SteamOS 3.9.6 Beta"][0]
-        self.assertEqual(beta["channels"], ["beta"])  # dedotto dal titolo, nessun tag
+        self.assertEqual(beta["channels"], ["beta"])  # inferred from the title, no tags
 
     def test_find_post_fallbacks(self):
         self.assertEqual(C.find_post(self.index, "stable", "3.9.5")["title"], "SteamOS 3.9")
@@ -121,7 +121,7 @@ class ChangelogTest(unittest.TestCase):
             calls.append(url)
             return {"appnews": {"newsitems": NEWS}}
         C.collect_posts(fetch)
-        self.assertEqual(len(calls), 1)  # meno di PAGE_SIZE elementi => una sola pagina
+        self.assertEqual(len(calls), 1)  # fewer than PAGE_SIZE items => a single page
 
     def test_cache_fresh(self):
         self.assertTrue(C.cache_is_fresh({"posts": [1], "fetched_at": 1000}, now=1500))

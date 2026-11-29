@@ -16,17 +16,17 @@ import { selection } from "../store";
 import { kindBadges } from "./VersionStore";
 
 const DIRECTION_TITLE = {
-  upgrade: (from: string) => `Cosa cambia rispetto a SteamOS ${from}`,
-  downgrade: (from: string) => `Cosa perderai tornando indietro da SteamOS ${from}`,
-  current: () => "Note di rilascio della versione installata",
+  upgrade: (from: string) => `What's new compared to SteamOS ${from}`,
+  downgrade: (from: string) => `What you'll lose going back from SteamOS ${from}`,
+  current: () => "Release notes of the installed version",
 };
 
 const PHASE_TEXT: Record<string, string> = {
-  starting: "Avvio dell'installazione…",
-  running: "Download e installazione in corso…",
-  done: "Installazione completata: riavvia per usare la nuova versione.",
-  failed: "Installazione fallita",
-  cancelled: "Installazione annullata",
+  starting: "Starting the installation…",
+  running: "Downloading and installing…",
+  done: "Installation complete: reboot to use the new version.",
+  failed: "Installation failed",
+  cancelled: "Installation cancelled",
 };
 
 export function VersionDetail() {
@@ -68,7 +68,7 @@ export function VersionDetail() {
   if (!build) {
     return (
       <div style={{ marginTop: 40, padding: 24 }}>
-        <Field label="Nessuna versione selezionata" focusable />
+        <Field label="No version selected" focusable />
       </div>
     );
   }
@@ -80,18 +80,18 @@ export function VersionDetail() {
   const confirmInstall = () => {
     const down = build.kind === "downgrade";
     const lines = [
-      `Verrà installata SteamOS ${build.version} (build ${build.buildid}, canale ${BRANCH_LABEL[branch]}).`,
-      down ? "⚠️ È un DOWNGRADE: torni a una versione più vecchia. I tuoi giochi e dati restano, ma alcune impostazioni potrebbero non essere compatibili." : "",
-      log?.series_change ? "⚠️ Cambia la serie principale di SteamOS: è un salto importante." : "",
-      branch !== "stable" ? "⚠️ Non è una versione stabile." : "",
+      `SteamOS ${build.version} (build ${build.buildid}, ${BRANCH_LABEL[branch]} channel) will be installed.`,
+      down ? "⚠️ This is a DOWNGRADE to an older version. Your games and data stay, but some settings may not be compatible." : "",
+      log?.series_change ? "⚠️ The major SteamOS series changes: this is a big jump." : "",
+      branch !== "stable" ? "⚠️ This is not a stable release." : "",
       st?.state === "locked"
-        ? "🔒 Il lucchetto verrà sospeso solo per avviare QUESTA installazione e si ri-bloccherà subito dopo."
+        ? "🔒 The lock is suspended only to start THIS installation and re-locks right after."
         : "",
-      "Il download può richiedere diversi minuti; al termine serve un riavvio.",
+      "The download can take several minutes; a reboot is needed at the end.",
     ].filter(Boolean);
     showModal(
       <ConfirmModal
-        strTitle={`${down ? "Downgrade" : "Installa"} SteamOS ${build.version}?`}
+        strTitle={`${down ? "Downgrade to" : "Install"} SteamOS ${build.version}?`}
         strDescription={
           <div>
             {lines.map((l, i) => (
@@ -99,12 +99,12 @@ export function VersionDetail() {
             ))}
           </div>
         }
-        strOKButtonText={down ? "Esegui downgrade" : "Installa"}
-        strCancelButtonText="Annulla"
+        strOKButtonText={down ? "Downgrade" : "Install"}
+        strCancelButtonText="Cancel"
         onOK={async () => {
           const r = await api.startInstall(build.buildid, branch);
-          if (!r.ok) toaster.toast({ title: "❌ Installazione non avviata", body: r.error || "" });
-          else toaster.toast({ title: `⬇️ Installazione di SteamOS ${build.version} avviata`, body: "Il lucchetto resta attivo per ogni altro tentativo." });
+          if (!r.ok) toaster.toast({ title: "❌ Installation not started", body: r.error || "" });
+          else toaster.toast({ title: `⬇️ Installing SteamOS ${build.version}`, body: "The lock stays active for any other attempt." });
           void poll();
         }}
       />
@@ -116,7 +116,7 @@ export function VersionDetail() {
     setSim(null);
     try {
       const r = await api.simulateInstall(build.buildid);
-      setSim(r.output || (r.ok ? "Nessun problema rilevato." : "Simulazione non riuscita."));
+      setSim(r.output || (r.ok ? "No issues found." : "Simulation failed."));
     } finally {
       setSimBusy(false);
     }
@@ -125,10 +125,10 @@ export function VersionDetail() {
   const confirmReboot = () =>
     showModal(
       <ConfirmModal
-        strTitle="Riavviare ora?"
-        strDescription="Il sistema si riavvierà per applicare la nuova versione di SteamOS."
-        strOKButtonText="Riavvia"
-        strCancelButtonText="Più tardi"
+        strTitle="Reboot now?"
+        strDescription="The system will reboot to apply the new SteamOS version."
+        strOKButtonText="Reboot"
+        strCancelButtonText="Later"
         onOK={() => void api.reboot()}
       />
     );
@@ -136,11 +136,11 @@ export function VersionDetail() {
   return (
     <div style={{ marginTop: 40, height: "calc(100% - 40px)", overflowY: "scroll", background: "#0e141b" }}>
       <div style={{ padding: "16px 28px 40px", maxWidth: 980 }}>
-        {/* intestazione in stile pagina aggiornamenti SteamOS */}
+        {/* header in the style of the SteamOS update page */}
         <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 16 }}>
           <div>
             <div style={{ fontSize: 13, opacity: 0.6, textTransform: "uppercase", letterSpacing: 1 }}>
-              Canale {BRANCH_LABEL[branch]}
+              {BRANCH_LABEL[branch]} channel
             </div>
             <div style={{ fontSize: 30, fontWeight: 800, lineHeight: 1.1 }}>
               SteamOS {build.version}
@@ -148,7 +148,7 @@ export function VersionDetail() {
             </div>
             <div style={{ fontSize: 13, opacity: 0.7, marginTop: 4 }}>
               Build {build.buildid} · {buildDate(build.buildid)}
-              {st?.os_version && ` · installata: ${st.os_version}`}
+              {st?.os_version && ` · installed: ${st.os_version}`}
             </div>
           </div>
         </div>
@@ -160,22 +160,22 @@ export function VersionDetail() {
               disabled={installing}
               onClick={confirmInstall}
             >
-              {build.kind === "downgrade" ? "⬇️ Esegui downgrade a questa versione" : "⬆️ Installa questa versione"}
+              {build.kind === "downgrade" ? "⬇️ Downgrade to this version" : "⬆️ Install this version"}
             </DialogButton>
           )}
           {!isCurrent && (
             <DialogButton style={{ width: "auto", minWidth: 0 }} disabled={simBusy || installing} onClick={simulate}>
-              {simBusy ? "Verifica in corso…" : "Verifica file /etc"}
+              {simBusy ? "Checking…" : "Check /etc files"}
             </DialogButton>
           )}
           <DialogButton style={{ width: "auto", minWidth: 0 }} onClick={() => Navigation.NavigateBack()}>
-            Indietro
+            Back
           </DialogButton>
         </Focusable>
 
         {sim !== null && (
           <Focusable onActivate={() => {}} style={{ margin: "8px 0", padding: 10, background: "#ffffff0d", borderRadius: 6 }}>
-            <div style={{ fontWeight: 700, marginBottom: 4 }}>Risultato verifica (file /etc che non verrebbero conservati)</div>
+            <div style={{ fontWeight: 700, marginBottom: 4 }}>Check result (/etc files that would not be preserved)</div>
             <pre style={{ whiteSpace: "pre-wrap", fontSize: 12, margin: 0, opacity: 0.85 }}>{sim}</pre>
           </Focusable>
         )}
@@ -200,12 +200,12 @@ export function VersionDetail() {
             <Focusable style={{ display: "flex", gap: 10, marginTop: 8 }}>
               {installing && (
                 <DialogButton style={{ width: "auto", minWidth: 0 }} onClick={() => void api.cancelInstall().then(poll)}>
-                  Annulla installazione
+                  Cancel installation
                 </DialogButton>
               )}
               {(prog.install.phase === "done" || prog.status === "successful") && (
                 <DialogButton style={{ width: "auto", minWidth: 0, background: "#59bf40", color: "#0e141b" }} onClick={confirmReboot}>
-                  🔄 Riavvia ora
+                  🔄 Reboot now
                 </DialogButton>
               )}
             </Focusable>
@@ -217,10 +217,10 @@ export function VersionDetail() {
         {!log && (
           <div style={{ display: "flex", alignItems: "center", gap: 12, padding: 20 }}>
             <SteamSpinner style={{ width: 40, height: 40 }} />
-            <span>Carico le note di rilascio…</span>
+            <span>Loading release notes…</span>
           </div>
         )}
-        {log && !log.ok && <Field label="Note di rilascio non disponibili" description={log.error} focusable />}
+        {log && !log.ok && <Field label="Release notes not available" description={log.error} focusable />}
         {log?.ok && (
           <>
             <div style={{ fontSize: 20, fontWeight: 700, marginBottom: 4 }}>
@@ -228,13 +228,13 @@ export function VersionDetail() {
             </div>
             {log.direction === "downgrade" && (
               <div style={{ fontSize: 13, color: "#e8a33d", marginBottom: 6 }}>
-                Queste sono le novità delle versioni che verranno rimosse.
+                These are the changes of the versions that will be removed.
               </div>
             )}
             {!log.notes_available && (
               <Field
-                label="Impossibile scaricare le note di rilascio"
-                description="Controlla la connessione: vengono lette dagli annunci ufficiali di Steam."
+                label="Could not download the release notes"
+                description="Check your connection: they are read from the official Steam announcements."
                 focusable
               />
             )}
@@ -244,21 +244,21 @@ export function VersionDetail() {
                   <div style={{ fontSize: 22, fontWeight: 800, color: "#fff" }}>SteamOS {e.version}</div>
                   <div style={{ fontSize: 13, opacity: 0.6 }}>
                     {e.found ? `${e.title} · ${fmtDate(e.date)}` : `build ${e.buildid}`}
-                    {e.found && e.from_channel && e.from_channel !== e.branch && ` · note dal canale ${BRANCH_LABEL[e.from_channel] || e.from_channel}`}
+                    {e.found && e.from_channel && e.from_channel !== e.branch && ` · notes from the ${BRANCH_LABEL[e.from_channel] || e.from_channel} channel`}
                   </div>
                 </Focusable>
                 <div style={{ marginTop: 6 }}>
                   {e.found ? (
                     <BBCode source={e.body} />
                   ) : (
-                    <Field description="Nessuna nota di rilascio pubblicata per questa build." focusable />
+                    <Field description="No release notes were published for this build." focusable />
                   )}
                 </div>
               </div>
             ))}
             {!!log.omitted && (
               <Field
-                description={`…e altre ${log.omitted} versioni intermedie non mostrate.`}
+                description={`…and ${log.omitted} more intermediate versions not shown.`}
                 focusable
               />
             )}

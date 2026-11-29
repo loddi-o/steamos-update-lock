@@ -11,7 +11,7 @@ const FOCUS_CSS = `
 .sul-bbcode .sul-focus { background: #ffffff14; border-radius: 4px; }
 `;
 
-/** Notifica a ogni avvio: 🔒 se il lucchetto funziona, 🔓 se gli aggiornamenti sono attivi. */
+/** Toast on every start: 🔒 when the lock is working, 🔓 when SteamOS updates are allowed. */
 async function bootToast() {
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
@@ -20,29 +20,29 @@ async function bootToast() {
       const ver = s.os_version ? `SteamOS ${s.os_version}` : "SteamOS";
       if (!s.installed) {
         toaster.toast({
-          title: "⚠️🔓 Lucchetto aggiornamenti non installato",
-          body: "Apri SteamOS Update Lock per installarlo.",
+          title: "🔓 SteamOS updates are NOT locked",
+          body: "The lock service is not installed. Open SteamOS Update Lock to set it up.",
           icon: <FaLockOpen />,
           duration: 8000,
         });
       } else if (!s.healthy) {
         toaster.toast({
-          title: "⚠️🔓 Lucchetto aggiornamenti non funzionante",
-          body: "Lo stato non è coerente: apri il plugin e premi Ripara.",
+          title: "⚠️🔓 Update lock is not working",
+          body: "Its state is inconsistent: open the plugin and press Repair.",
           icon: <FaLockOpen />,
           duration: 8000,
         });
       } else if (s.locked) {
         toaster.toast({
-          title: "🔒 Aggiornamenti SteamOS bloccati",
-          body: `${ver} è protetto: nessun aggiornamento verrà installato.`,
+          title: "🔒 SteamOS updates locked",
+          body: `${ver} is protected: no system update will be installed.`,
           icon: <FaLock />,
           duration: 6000,
         });
       } else {
         toaster.toast({
-          title: "🔓 Aggiornamenti SteamOS attivi",
-          body: `Il lucchetto è disattivato: ${ver} può aggiornarsi.`,
+          title: "🔓 SteamOS updates enabled",
+          body: `The lock is off: ${ver} can update itself.`,
           icon: <FaLockOpen />,
           duration: 6000,
         });

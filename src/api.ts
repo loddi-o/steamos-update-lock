@@ -18,7 +18,7 @@ export interface LockStatus {
   state?: "locked" | "unlocked" | "not-installed";
   locked?: boolean;
   dbus_layer?: boolean;
-  polkit_layer?: boolean;
+  polkit_layer?: boolean | null;
   temporary_unlock?: boolean;
   healthy?: boolean;
   os_version?: string;
@@ -87,6 +87,7 @@ export const api = {
   getStatus: callable<[], LockStatus>("get_status"),
   setLocked: callable<[boolean], LockStatus>("set_locked"),
   installService: callable<[], LockStatus>("install_service"),
+  uninstallService: callable<[], LockStatus>("uninstall_service"),
   listVersions: callable<[Branch, boolean], VersionList>("list_versions"),
   getChangelog: callable<[string, string], Changelog>("get_changelog"),
   refreshChangelogs: callable<[], boolean>("refresh_changelogs"),
@@ -99,21 +100,21 @@ export const api = {
 };
 
 export const BRANCH_LABEL: Record<string, string> = {
-  stable: "Stabile",
+  stable: "Stable",
   beta: "Beta",
-  preview: "Anteprima (Preview)",
+  preview: "Preview",
 };
 
 export function fmtDate(unix: number): string {
   if (!unix) return "";
   try {
-    return new Date(unix * 1000).toLocaleDateString("it-IT", { day: "numeric", month: "long", year: "numeric" });
+    return new Date(unix * 1000).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
   } catch {
     return "";
   }
 }
 
-/** 20261023.100 -> "23 ottobre 2026" (la data è nel buildid). */
+/** 20261023.100 -> "October 23, 2026" (the date is encoded in the build id). */
 export function buildDate(buildid: string): string {
   const m = /^(\d{4})(\d{2})(\d{2})/.exec(buildid);
   if (!m) return "";

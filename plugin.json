@@ -5,6 +5,6 @@
   "api_version": 1,
   "publish": {
     "tags": ["utility", "root", "system", "update"],
-    "description": "Lucchetto per gli aggiornamenti di SteamOS (funziona anche senza Decky) + store delle versioni con changelog, upgrade e downgrade a una build precisa."
+    "description": "A padlock for SteamOS system updates that keeps working without Decky, plus a SteamOS version store with official changelogs and upgrade/downgrade to a specific build. Install, configure and uninstall everything from the plugin."
   }
 }

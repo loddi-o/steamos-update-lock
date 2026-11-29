@@ -1,6 +1,6 @@
-"""Elenco delle build di SteamOS disponibili (atomupd) e loro classificazione.
+"""List of available SteamOS builds (atomupd) and their classification.
 
-Funzioni pure: nessun accesso al sistema, così sono testabili. L'I/O sta in system.py.
+Pure functions: no system access, so they are testable. I/O lives in system.py.
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ _VERSION = re.compile(r"^\d+(\.\d+)*$")
 
 
 def buildid_key(buildid: str) -> tuple:
-    """'20261023.100' -> (20261023, 100). Valori non validi finiscono in fondo."""
+    """'20261023.100' -> (20261023, 100). Invalid values sort last."""
     parts = []
     for p in str(buildid or "").split("."):
         try:
@@ -36,7 +36,7 @@ def is_real_version(version: str) -> bool:
 
 
 def parse_list_builds_text(text: str) -> list[dict]:
-    """Ripiego: interpreta l'output testuale di `atomupd-manager list-builds`."""
+    """Fallback: parse the text output of `atomupd-manager list-builds`."""
     out = []
     for line in text.splitlines():
         m = _LIST_LINE.search(line)
@@ -57,8 +57,8 @@ def normalize(raw: Iterable[dict]) -> list[dict]:
 
 
 def classify(builds: list[dict], branch: str, current_buildid: str) -> list[dict]:
-    """Build reali (niente 'snapshot') del ramo richiesto, dalla più recente, con il tipo rispetto
-    alla build installata: current / upgrade / downgrade, e il flag latest."""
+    """Real builds (no 'snapshot') of the requested branch, newest first, with their kind relative
+    to the installed build (current / upgrade / downgrade) and the latest flag."""
     cur = buildid_key(current_buildid)
     seen = set()
     rows = []
