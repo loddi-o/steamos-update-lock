@@ -1,0 +1,10 @@
+{
+  "name": "SteamOS Update Lock",
+  "author": "loddi-o",
+  "flags": ["root"],
+  "api_version": 1,
+  "publish": {
+    "tags": ["utility", "root", "system", "update"],
+    "description": "Lucchetto per gli aggiornamenti di SteamOS (funziona anche senza Decky) + store delle versioni con changelog, upgrade e downgrade a una build precisa."
+  }
+}
